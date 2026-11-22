@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Rekaman harian & hasil backtest (bisa sangat besar, jangan masuk GitHub)
+data/*.db
+data/*.csv
+sinyal*.csv
+!data/2026-11-09.db
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
