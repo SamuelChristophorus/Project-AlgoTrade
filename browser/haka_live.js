@@ -13,6 +13,15 @@
  *  5. Filter frekuensi (indikasi whale): bid tebal tapi frekuensi besar + offer tipis frekuensi kecil = dihindari;
  *     offer tebal frekuensi kecil = dihindari; setelah offer dimakan, bid tebal harus berfrekuensi kecil.
  *
+ * BARU di v8.1 (SISTEM saja, aturan entry/exit TIDAK berubah):
+ *  (1) Saat trading berhenti (manual/auto-stop) atau lag tinggi, kandidat demand zone tetap DICATAT ke jurnal
+ *      (DEMAND_TRADING_STOP / DEMAND_LAG_TINGGI) tanpa antri, supaya periode bearish tidak jadi titik buta.
+ *  (2) Label kondisi pasar: tiap catatan jurnal menyimpan arus pasar saat itu (mktBuy, wlSell, autoStop, dayBuy, breadth),
+ *      dan ada ringkasan harian BULLISH/SIDEWAYS/BEARISH. Hanya label untuk analisis, tidak memengaruhi keputusan.
+ *      Console: hakaRegime(), hakaJournalStats({ regime: 'BEARISH' })
+ *  (3) Kandidat screener (semi-otomatis): saham tanpa orderbook yang agresif beli besar muncul di panel
+ *      "Kandidat buka orderbook" (+ suara / notifikasi desktop opsional). User sendiri yang memutuskan membuka orderbook-nya.
+ *
  * BARU di v8: (1) setelah breakout, retest dinilai dari dominasi pembeli vs penjual (tidak buru-buru); HAKI harus relatif besar DAN sering;
  *  take profit saat bid tidak diisi + offer ditebali + HAKI menyapu ke harga berikutnya. (2) AUTO STOP/START trade dari arus jual/beli seluruh pasar +
  *  watchlist. (3) INDIKASI RALLY: offer pertama dimakan habis lalu bid ditebali; HAKA menit terakhir hanya untuk saham berindikasi rally.
@@ -28,7 +37,7 @@
  *
  * Pasang pertama kali: tempel di Console halaman Orderbook (yang ada Running Trade di kanan). Pakai SATU tab saja.
  * Console: hakaCfg, hakaReport(), hakaStats(), hakaTrading(true/false), hakaCut('KODE'), hakaCutAll(), hakaExport(),
- *          hakaImport(), hakaWipe('ya'), hakaStop()
+ *          hakaImport(), hakaWipe('ya'), hakaRegime(), hakaStop()
  */
 (() => {
   function HAKA() {
@@ -50,7 +59,7 @@
     boot();
 
     function start(root0, tbody, heads, I) {
-      const VER = 'v8';
+      const VER = 'v8.1';
       const cfg = window.hakaCfg = {
         hakaPct: 60, hakiPct: 80, convHaka: 30,
         obMinValue: 1e7,                          // nilai agresif minimal (Rp). 0 = mati
@@ -76,6 +85,8 @@
         dzWin: 30, dzDropPct: 1.0, dzHakiN: 3, dzHoldSec: 8, dzHitN: 2, dzQuietSec: 5,   // demand zone: masif sell turunkan harga >= 1%, level bertahan 8 dtk, dihantam HAKI >= 2x tapi bid diisi, HAKI reda 5 dtk
         autoFlow: true, flowWin: 60, flowSellShare: 0.7, flowBuyShare: 0.6, flowMinTrades: 200, outflowWatchFrac: 0.8, resumeSec: 30, manualOverrideSec: 300,   // auto stop/start trade dari arus pasar
         journalHorizons: [60, 300, 900],                         // detik: harga bayangan dicatat pada 1, 5, dan 15 menit setelah sinyal
+        regimeBull: 0.55, regimeBear: 0.45,                      // LABEL harian saja (tidak memengaruhi keputusan): porsi beli & breadth >= 0.55 BULLISH, keduanya <= 0.45 BEARISH, selain itu SIDEWAYS
+        scrAlert: true, scrAlertCooldown: 300, scrAlertKeep: 300,   // kandidat screener: beri tahu user untuk membuka orderbook; jeda notifikasi per saham dan lama tampil di panel (detik)
         supportWaitSec: 20, supportHold: 900,                    // setelah support jebol: tunggu >= 20 dtk dan ada yang menampung; berlaku 900 detik
         scrValue: 1e8, scrRatio: 0.8,
         slot: 1e7, maxPos: 8, capital: 8e7, feeBuy: 0, feeSell: 0, cooldown: 30, maxAge: 300, sampleMs: 250,
@@ -216,6 +227,83 @@
           for (const r of jr) { if (!r.done) { if (Date.now() - r.ms0 > maxH) { r.done = true; r.incomplete = true; } else jrOpen.push(r); } jrLast.set(r.t, r); }
         } catch (e) {}
       })();
+
+      // ---------------------------------------------------------------- v8.1: kondisi pasar harian (HANYA label untuk analisis, tidak memengaruhi keputusan)
+      // Dihitung dari semua transaksi RG di Running Trade (09:00-15:50): porsi nilai beli agresif dan breadth (saham naik vs turun
+      // dibanding harga transaksi pertama yang terlihat hari itu). Breadth hanya mencakup saham yang muncul sejak script berjalan.
+      const KEY_R = 'hakaRegime_v1';
+      let regimeDays = {}, regDirty = false, regSaveMs = 0, regTickMs = 0;
+      const firstPx = new Map(), dayPx = new Map(), dzObs = new Map();
+      function regDay() {
+        const d = today();
+        let R = regimeDays[d];
+        if (!R) { R = regimeDays[d] = { day: d, b: 0, s: 0, n: 0, adv: 0, dec: 0, flat: 0, buyShare: null, breadth: null, label: null, stopSec: 0, autoStopSec: 0 }; firstPx.clear(); dayPx.clear(); }
+        return R;
+      }
+      const regLabel = (buy, br) => buy === null || br === null ? null
+        : buy >= cfg.regimeBull && br >= cfg.regimeBull ? 'BULLISH' : buy <= cfg.regimeBear && br <= cfg.regimeBear ? 'BEARISH' : 'SIDEWAYS';
+      function regUpdate() {
+        const R = regDay();
+        let adv = 0, dec = 0, flat = 0;
+        for (const [t, p0] of firstPx) { const p = dayPx.get(t); if (p > p0) adv++; else if (p < p0) dec++; else flat++; }
+        R.adv = adv; R.dec = dec; R.flat = flat;
+        const buy = R.b + R.s ? R.b / (R.b + R.s) : null, br = adv + dec ? adv / (adv + dec) : null;
+        R.buyShare = buy === null ? null : +buy.toFixed(3);
+        R.breadth = br === null ? null : +br.toFixed(3);
+        R.label = regLabel(buy, br);
+        return R;
+      }
+      function saveRegime() {
+        try {
+          const d = today(), out = {};
+          for (const k of Object.keys(regimeDays).sort().slice(-120)) out[k] = Object.assign({}, regimeDays[k]);
+          if (out[d]) { out[d].fp = Object.fromEntries(firstPx); out[d].lp = Object.fromEntries(dayPx); }   // harga per saham hanya disimpan untuk hari ini
+          localStorage.setItem(KEY_R, JSON.stringify(out)); regDirty = false; regSaveMs = Date.now();
+        } catch (e) { saveErr = String(e); }
+      }
+      (function restoreRegime() {
+        try {
+          const o = JSON.parse(localStorage.getItem(KEY_R) || 'null');
+          if (!o || typeof o !== 'object') return;
+          const d = today();
+          for (const k of Object.keys(o)) {
+            const R = o[k];
+            if (k === d) { for (const t in R.fp || {}) firstPx.set(t, R.fp[t]); for (const t in R.lp || {}) dayPx.set(t, R.lp[t]); }
+            delete R.fp; delete R.lp; regimeDays[k] = R;
+          }
+        } catch (e) {}
+      })();
+      function regTick() {                        // dipanggil tiap ~1 dtk dari checkFlow: perbarui label + hitung lama trading berhenti
+        const now = Date.now(), dt = regTickMs ? Math.min(5, (now - regTickMs) / 1000) : 0;
+        regTickMs = now;
+        if (!inWindowNow()) return;
+        const R = regUpdate();
+        if (!tradingOn) { R.stopSec = Math.round(R.stopSec + dt); if (autoStop) R.autoStopSec = Math.round(R.autoStopSec + dt); }
+        regDirty = true;
+      }
+      const regSnap = () => {                     // ringkasan kondisi pasar saat ini, disimpan di tiap catatan jurnal
+        const R = regimeDays[today()];
+        return {
+          mktBuy: flowNow && flowNow.n ? +flowNow.buyShare.toFixed(3) : null, mktN: flowNow ? flowNow.n : null,
+          wlSell: flowNow && flowNow.tw ? +flowNow.wFrac.toFixed(3) : null, wlN: flowNow ? flowNow.tw : null, autoStop,
+          dayBuy: R ? R.buyShare : null, breadth: R ? R.breadth : null, regime: R ? R.label : null,
+        };
+      };
+
+      // ---------------------------------------------------------------- v8.1: kandidat screener (semi-otomatis, user yang membuka orderbook)
+      const cand = new Map();
+      let notifyOn = false;
+      function scrAlert(t, buy, ratio, s) {
+        if (!cfg.scrAlert) return;
+        const now = Date.now(), c = cand.get(t);
+        if (c && now - c.alertMs < cfg.scrAlertCooldown * 1000) { Object.assign(c, { buy, ratio, s, ms: now }); c.n++; return; }
+        cand.set(t, { t, buy, ratio, s, ms: now, alertMs: now, n: c ? c.n + 1 : 1 });
+        if (tradingOn) beep(660);
+        if (notifyOn && 'Notification' in window && Notification.permission === 'granted') {
+          try { new Notification(`HAKA: buka orderbook ${t}`, { body: `agresif beli Rp${f(buy / 1e6)}jt (${f(ratio * 100)}%) @${hms(s)}`, tag: 'haka-' + t, silent: true }); } catch (e) {}
+        }
+      }
+
       function say(cls, txt, t) { logs.unshift({ cls, txt: hms(t || water) + '  ' + txt }); if (logs.length > 120) logs.length = 120; dirty = true; }
       function sayScr(txt, t) { scrLogs.unshift(hms(t || water) + '  ' + txt); if (scrLogs.length > 60) scrLogs.length = 60; dirty = true; }
       function beep(hz) {
@@ -306,7 +394,7 @@
           resPx: cur.res ? cur.res.px : null, resX: cur.res ? +cur.res.x.toFixed(1) : null, resDistPct: cur.res ? +((cur.res.px / cur.off - 1) * 100).toFixed(2) : null,
           supPx: cur.sup ? cur.sup.px : null, supX: cur.sup ? +cur.sup.x.toFixed(1) : null, supDistPct: cur.sup ? +((cur.sup.px / cur.bid - 1) * 100).toFixed(2) : null,
           brk: !!(bb && now - bb.ms <= cfg.breakoutHold * 1000), sbreak: !!(sbk && now - sbk.ms <= cfg.supportHold * 1000),
-          slots: pos.size + pend.size, lag: skews.length >= 20 ? +lagNow().toFixed(1) : null, trading: tradingOn,
+          slots: pos.size + pend.size, lag: skews.length >= 20 ? +lagNow().toFixed(1) : null, trading: tradingOn, ...regSnap(),
           held: pos.has(b.t), retPos: c.retPos != null ? +c.retPos.toFixed(2) : null,
           cluster: prevR && now - prevR.ms0 < 60000 ? prevR.cluster : id,
           ref, mx: null, mn: null, done: false,
@@ -384,9 +472,13 @@
       function checkDemandZones() {               // antri bid hanya di level yang terbukti punya demand setelah masif sell
         const now = Date.now();
         if (now - dzMs < 1000) return; dzMs = now;
-        if (!tradingOn || lagBlocked() || !inWindowNow()) return;
+        if (!inWindowNow()) return;
+        // v8.1: saat trading berhenti / lag tinggi, syarat demand zone tetap dicek tapi HANYA dicatat ke jurnal (tidak antri).
+        // Saat trading jalan normal, jalurnya identik dengan v8 (observe = null).
+        const observe = !tradingOn ? 'DEMAND_TRADING_STOP' : lagBlocked() ? 'DEMAND_LAG_TINGGI' : null;
         for (const t of [...books.keys()]) {
-          if (!watched(t) || pos.has(t) || pend.has(t) || (cd.get(t) || 0) > water || now - (dzLast.get(t) || 0) < 120000) continue;
+          const lastDz = Math.max(dzLast.get(t) || 0, observe ? (dzObs.get(t) || 0) : 0);
+          if (!watched(t) || pos.has(t) || pend.has(t) || (cd.get(t) || 0) > water || now - lastDz < 120000) continue;
           if (pos.size + pend.size >= cfg.maxPos) break;
           const l = latest(t), arr = books.get(t), E = recent(t, cfg.dzWin), hakiE = E.filter(e => e.hi >= cfg.hakiFreqPct);
           if (hakiE.length < cfg.dzHakiN) continue;                                   // masif sell: HAKI berulang
@@ -403,8 +495,9 @@
           const quiet = water - Math.max(...hakiE.map(e => e.s));
           if (quiet < cfg.dzQuietSec) continue;                                       // HAKI sudah selesai
           if (hasF(l) && fHigh(l.fb, l)) continue;                                    // bukan order ritel
-          dzLast.set(t, now);
           const why = `demand zone ${f(l.bid)}: masif sell turunkan harga ${drop.toFixed(1)}% dari ${f(hiBid)} (${hakiE.length} detik HAKI), level bertahan ${heldS.toFixed(0)} dtk, dihantam HAKI ${hits.length}x tapi bid diisi terus, HAKI reda ${quiet} dtk`;
+          if (observe) { dzObs.set(t, now); journal('ENTRY', observe, jctxFor(t, l, { why, mode: 'demand' })); continue; }   // hanya catat
+          dzLast.set(t, now);
           journal('ENTRY', 'ANTRI_DEMAND', jctxFor(t, l, { why, mode: 'demand' }));
           queueDemand(t, l, why);
         }
@@ -434,6 +527,7 @@
         const now = Date.now();
         if (now - flowMs < 1000) return; flowMs = now;
         flowNow = flowStats();
+        regTick();                                // v8.1: hanya label kondisi pasar, tidak memengaruhi keputusan di bawah
         const fs = flowNow;
         if (!cfg.autoFlow || !inWindowNow() || fs.n < cfg.flowMinTrades) return;
         const outflow = fs.sellShare >= cfg.flowSellShare && fs.tw > 0 && fs.wFrac >= cfg.outflowWatchFrac;
@@ -513,6 +607,7 @@
           if (b.buy >= cfg.scrValue && b.buy / tot >= cfg.scrRatio && b.s - (lastScr.get(b.t) || -999) > 60) {
             lastScr.set(b.t, b.s);
             sayScr(`${b.t} agresif beli Rp${f(b.buy / 1e6)}jt (${f(b.buy / tot * 100)}%)`, b.s);
+            scrAlert(b.t, b.buy, b.buy / tot, b.s);   // v8.1: beri tahu user (semi-otomatis), tidak membuka apa pun sendiri
           }
           return;
         }
@@ -612,6 +707,12 @@
         if (r.board !== 'RG') return;
         const prev = last.get(r.ticker); last.set(r.ticker, r.price);
         const sided = r.side === 'B' || r.side === 'S';
+        if (r.sec >= cfg.tradeFrom && r.sec <= cfg.tradeUntil) {   // v8.1: akumulasi harian untuk label kondisi pasar (hanya analisis)
+          const R = regDay();
+          if (!firstPx.has(r.ticker)) firstPx.set(r.ticker, r.price);
+          dayPx.set(r.ticker, r.price);
+          if (sided) { const v1 = r.price * r.lot * 100; if (r.side === 'B') R.b += v1; else R.s += v1; R.n++; }
+        }
         if (sided) {                              // arus beli/jual seluruh pasar (semua saham di Running Trade)
           let mm = mkt.get(r.sec);
           if (!mm) { mm = { b: 0, s: 0, n: 0 }; mkt.set(r.sec, mm); if (mkt.size > 160) for (const k2 of mkt.keys()) if (k2 < r.sec - 130) mkt.delete(k2); }
@@ -697,10 +798,19 @@
       const bTrade = btn('', () => window.hakaTrading(!tradingOn));
       const body = el('div');
       const bMin = btn('–', () => { body.style.display = body.style.display === 'none' ? '' : 'none'; });
-      head.append(bSound, bTrade, bMin);
+      const bNotif = btn('Notif: off', async () => {   // notifikasi desktop untuk kandidat screener (opsional)
+        if (!notifyOn && 'Notification' in window && Notification.permission !== 'granted') {
+          try { await Notification.requestPermission(); } catch (e) {}
+        }
+        notifyOn = !notifyOn && 'Notification' in window && Notification.permission === 'granted';
+        bNotif.textContent = 'Notif: ' + (notifyOn ? 'on' : 'off');
+        if (!notifyOn && 'Notification' in window && Notification.permission === 'denied') console.warn('[HAKA] notifikasi diblokir browser. Izinkan di pengaturan situs.');
+      });
+      head.append(bSound, bNotif, bTrade, bMin);
       const sec = (title, color) => { const h = el('div', { color: color || C.mut, fontWeight: '600', borderTop: '1px solid #223026', margin: '6px 0 2px', paddingTop: '4px' }, title); const c = el('div'); body.append(h, c); return [h, c]; };
       const stat = el('div', { color: C.mut, margin: '4px 0' }), acct = el('div', { margin: '4px 0' });
       body.append(stat, acct);
+      const [hCand, candEl] = sec('Kandidat buka orderbook', C.warn);
       const [, wl] = sec('Watchlist orderbook'); wl.style.fontFamily = 'ui-monospace,Menlo,monospace'; wl.style.fontSize = '11px';
       const hPosWrap = el('div', { display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #223026', margin: '6px 0 2px', paddingTop: '4px' });
       const hPos = el('span', { color: C.mut, fontWeight: '600', marginRight: 'auto' }, 'Posisi terbuka');
@@ -738,6 +848,10 @@
         if (!inWindowNow()) stat.append(el('div', { color: C.mut }, 'Di luar jam sinyal (09:00-15:50): tanpa entry dan stop; nilai posisi memakai harga transaksi terakhir (penutupan).'));
         if (flowNow && flowNow.n > 0) stat.append(el('div', { color: autoStop ? C.dn : C.mut, fontWeight: autoStop ? '600' : '400' },
           `Pasar ${cfg.flowWin} dtk: beli ${f(flowNow.buyShare * 100)}% / jual ${f(flowNow.sellShare * 100)}% (${f(flowNow.n)} trx) | watchlist net jual ${flowNow.ow}/${flowNow.tw}` + (autoStop ? ' | AUTO-STOP: menunggu pembeli kembali' : '')));
+        const RD = regimeDays[today()];
+        if (RD && RD.label) stat.append(el('div', { color: RD.label === 'BEARISH' ? C.dn : RD.label === 'BULLISH' ? C.up : C.mut },
+          `Kondisi hari ini: ${RD.label} (label analisis) | beli ${f(RD.buyShare * 100)}% | breadth ${f(RD.breadth * 100)}% (naik ${RD.adv} / turun ${RD.dec})`
+          + (RD.stopSec ? ` | trading berhenti ${f(RD.stopSec / 60)} mnt` + (RD.autoStopSec ? ` (auto ${f(RD.autoStopSec / 60)})` : '') : '')));
         if (!tradingOn) stat.append(el('div', { color: C.dn, fontWeight: '600' }, 'TRADING DIHENTIKAN: tidak ada entry baru' + (cfg.manageWhenStopped ? ' (posisi terbuka tetap dijaga)' : ' (posisi terbuka tidak dijaga)')));
         if (restored) stat.append(el('div', { color: C.mut }, 'Dipulihkan dari penyimpanan: ' + restored));
         if (saveErr) stat.append(el('div', { color: C.warn }, 'Penyimpanan gagal, jalankan hakaExport() sebagai cadangan: ' + saveErr.slice(0, 60)));
@@ -749,6 +863,20 @@
         const tot = sum(hist), td = hist.filter(h => h.day === today()), w = hist.filter(h => h.pnl > 0).length;
         acct.textContent = `Nilai akun Rp${f(cfg.capital + tot + unr)} | total sejak awal Rp${f(tot)} (${hist.length} trx, win ${hist.length ? f(w / hist.length * 100) + '%' : '-'}) | hari ini Rp${f(sum(td))} (${td.length}) | berjalan Rp${f(unr)} | stop ${S.stops}x`;
         stat.append(el('div', { color: C.mut }, `Jurnal sinyal: ${jr.length} tercatat, ${jrOpen.length} masih dilacak (hakaJournalExport() untuk mengunduh)`));
+        const nowMs = Date.now();
+        for (const [t, c] of [...cand]) if (nowMs - c.ms > cfg.scrAlertKeep * 1000) cand.delete(t);
+        hCand.textContent = `Kandidat buka orderbook (screener, tanpa orderbook) | ${cand.size}` + (tradingOn ? '' : ' | trading OFF');
+        candEl.textContent = '';
+        if (!cand.size) candEl.append(el('div', { color: C.mut }, 'Belum ada.'));
+        for (const c of [...cand.values()].sort((a, b) => b.ms - a.ms).slice(0, 6)) {
+          const open1 = watched(c.t);
+          const row = el('div', { color: open1 ? C.up : C.warn, cursor: 'pointer' },
+            `${c.t.padEnd(5)} agresif beli Rp${f(c.buy / 1e6)}jt (${f(c.ratio * 100)}%) @${hms(c.s)}` + (c.n > 1 ? ` | ${c.n}x` : '')
+            + ` | ${f((nowMs - c.ms) / 1000)} dtk lalu` + (open1 ? ' | ✓ orderbook terbaca' : ' | klik = salin kode'));
+          row.title = 'Klik untuk menyalin kode saham, lalu buka orderbook-nya di Stockbit';
+          row.onclick = () => { try { navigator.clipboard.writeText(c.t).catch(() => {}); } catch (e) {} };
+          candEl.append(row);
+        }
         wl.textContent = '';
         for (const t of wt) { const l = latest(t), p = lastPct.get(t), hot = p && (p.hk >= cfg.hakaPct || p.hi >= cfg.hakiPct);
           const tags = [p && p.refill ? 'OFFER+' : '', p && p.build ? 'BID+' : '', p && p.moved ? 'PINDAH' : '',
@@ -792,7 +920,7 @@
         if (!scrLogs.length) scrEl.append(el('div', { color: C.mut }, 'Belum ada.'));
         for (const l of scrLogs.slice(0, 8)) scrEl.append(el('div', { color: C.scr }, l));
       }
-      const loopRender = () => { if (stopped) return; watchBody(); sampleLag(); checkFlow(); render(); if (dirty) saveState(); if (jrDirty) saveJournal(); timer = setTimeout(loopRender, inMarket() ? 1000 : 5000); };
+      const loopRender = () => { if (stopped) return; watchBody(); sampleLag(); checkFlow(); render(); if (dirty) saveState(); if (jrDirty) saveJournal(); if (regDirty && Date.now() - regSaveMs > 10000) saveRegime(); timer = setTimeout(loopRender, inMarket() ? 1000 : 5000); };
       loopRender();
 
       // ---------------------------------------------------------------- perintah Console
@@ -856,7 +984,9 @@
       window.hakaJournal = () => jr.slice();
       window.hakaJournalStats = (opt = {}) => {
         const H = cfg.journalHorizons, mid = H[1] !== undefined ? H[1] : H[0], kind = opt.kind || 'ENTRY';
+        const dayLabel = r => (regimeDays[r.day] && regimeDays[r.day].label) || 'TANPA_LABEL';   // label akhir hari (v8.1)
         let rows = jr.filter(r => r.kind === kind);
+        if (opt.regime) rows = rows.filter(r => dayLabel(r) === String(opt.regime).toUpperCase());
         if (opt.clusters !== false) { const seenC = new Set(); rows = rows.filter(r => { if (seenC.has(r.cluster)) return false; seenC.add(r.cluster); return true; }); }
         const mk = () => ({ n: 0, selesai: 0, sum: 0, menang: 0, mfe: 0, mae: 0, up1: 0, dn3: 0, up1dulu: 0 });
         const add = (g, r) => {
@@ -874,17 +1004,23 @@
           rata_MFE: jrNum(g.selesai ? g.mfe / g.selesai : null), rata_MAE: jrNum(g.selesai ? g.mae / g.selesai : null),
           'tembus_+1%': g.selesai ? Math.round(g.up1 / g.selesai * 100) + '%' : '-', 'tembus_-3%': g.selesai ? Math.round(g.dn3 / g.selesai * 100) + '%' : '-',
           'naik1%_sebelum_turun3%': g.selesai ? Math.round(g.up1dulu / g.selesai * 100) + '%' : '-' });
-        const byDec = {}, grp = { MASUK: mk(), DIBLOK: mk() };
+        const byDec = {}, grp = { MASUK: mk(), DIBLOK: mk() }, byReg = {};
         for (const r of rows) {
           add(byDec[r.decision] || (byDec[r.decision] = mk()), r);
-          if (kind === 'ENTRY') add(/^(BELI|ANTRI|ROTASI)$/.test(r.decision) ? grp.MASUK : grp.DIBLOK, r);
+          if (kind === 'ENTRY') {
+            const g = /^(BELI|ANTRI|ANTRI_DEMAND|ROTASI)$/.test(r.decision) ? 'MASUK' : 'DIBLOK', k2 = dayLabel(r) + ' / ' + g;
+            add(grp[g], r);
+            add(byReg[k2] || (byReg[k2] = mk()), r);
+          }
         }
-        const out = { perKeputusan: {}, ringkas: {} };
+        const out = { perKeputusan: {}, ringkas: {}, perKondisi: {} };
         for (const k of Object.keys(byDec)) out.perKeputusan[k] = fmt(byDec[k]);
         if (kind === 'ENTRY') for (const k of Object.keys(grp)) out.ringkas[k] = fmt(grp[k]);
+        for (const k of Object.keys(byReg).sort()) out.perKondisi[k] = fmt(byReg[k]);
         console.log(kind === 'ENTRY' ? 'Hasil BAYANGAN seandainya masuk di offer lalu keluar di bid (sudah termasuk spread). Satu baris per kelompok kejadian (cluster).'
                                       : 'Perubahan harga bid SETELAH HAKI pada posisi yang dipegang. Angka negatif = harga turun setelah HAKI (jual akan menguntungkan).');
-        if (kind === 'ENTRY') { console.log('MASUK vs DIBLOK'); console.table(out.ringkas); }
+        if (opt.regime) console.log(`Hanya hari berlabel ${String(opt.regime).toUpperCase()}`);
+        if (kind === 'ENTRY') { console.log('MASUK vs DIBLOK'); console.table(out.ringkas); console.log('Per kondisi pasar harian / MASUK vs DIBLOK'); console.table(out.perKondisi); }
         console.log('Per keputusan'); console.table(out.perKeputusan);
         return out;
       };
@@ -894,17 +1030,33 @@
         if (fmt === 'csv') {
           const cols = ['id', 'day', 's', 't', 'kind', 'decision', 'mode', 'hk', 'hi', 'buyLots', 'sellLots', 'buyVal', 'sellVal', 'ol', 'bl', 'fb', 'fo', 'typF', 'bid', 'off', 'spreadPct', 'tickPct',
             'moved', 'offRefill', 'bidBuild', 'thickB', 'thickO', 'resPx', 'resX', 'resDistPct', 'supPx', 'supX', 'supDistPct', 'brk', 'sbreak', 'slots', 'lag', 'trading', 'held', 'retPos', 'cluster',
+            'mktBuy', 'mktN', 'wlSell', 'wlN', 'autoStop', 'dayBuy', 'breadth', 'regime', 'regimeDay',
             'ref', 'mx', 'mn', 'up1', 'up2', 'up3', 'dn1', 'dn2', 'dn3', ...H.map(h => 'r' + h), 'done', 'incomplete', 'why'];
           const q = v => v === null || v === undefined ? '' : '"' + String(v).replace(/"/g, '""') + '"';
-          data = [cols.join(','), ...jr.map(r => cols.map(c => q(r[c])).join(','))].join('\n');
+          const withDay = r => Object.assign({}, r, { regimeDay: regimeDays[r.day] ? regimeDays[r.day].label : null });
+          data = [cols.join(','), ...jr.map(r => { const x = withDay(r); return cols.map(c => q(x[c])).join(','); })].join('\n');
           name = `haka_jurnal_${stamp}.csv`; type = 'text/csv';
         } else {
-          data = JSON.stringify({ v: 1, ver: VER, exported: new Date().toISOString(), cfg: { ...cfg }, journal: jr, hist }, null, 1);
+          data = JSON.stringify({ v: 1, ver: VER, exported: new Date().toISOString(), cfg: { ...cfg }, journal: jr, hist, regime: regimeDays }, null, 1);
           name = `haka_jurnal_${stamp}.json`; type = 'application/json';
         }
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click();
         console.log(`[HAKA] ${jr.length} catatan jurnal diekspor ke Downloads (${name})`);
+      };
+      window.hakaRegime = () => {                 // v8.1: ringkasan kondisi pasar per hari + jumlah sinyal masuk/diblok di jurnal
+        regUpdate();
+        const rows = {};
+        for (const d of Object.keys(regimeDays).sort()) {
+          const R = regimeDays[d], J = jr.filter(r => r.day === d && r.kind === 'ENTRY');
+          const masuk = J.filter(r => /^(BELI|ANTRI|ANTRI_DEMAND|ROTASI)$/.test(r.decision)).length;
+          rows[d] = { kondisi: R.label || '-', beli: R.buyShare === null ? '-' : f(R.buyShare * 100) + '%', breadth: R.breadth === null ? '-' : f(R.breadth * 100) + '%',
+                      naik: R.adv, turun: R.dec, trx: R.n, stop_mnt: Math.round((R.stopSec || 0) / 60), autostop_mnt: Math.round((R.autoStopSec || 0) / 60),
+                      sinyal_masuk: masuk, sinyal_diblok: J.length - masuk, demand_saat_stop: J.filter(r => /^DEMAND_/.test(r.decision)).length };
+        }
+        console.log(`Kondisi pasar harian (label analisis: BULLISH jika beli & breadth >= ${cfg.regimeBull}, BEARISH jika keduanya <= ${cfg.regimeBear})`);
+        console.table(rows);
+        return rows;
       };
       window.hakaJournalWipe = ok => {
         if (ok !== 'ya') { console.warn("[HAKA] ini MENGHAPUS seluruh jurnal sinyal. Ketik hakaJournalWipe('ya') kalau yakin."); return; }
@@ -913,7 +1065,7 @@
         console.log('[HAKA] jurnal dihapus'); render();
       };
       window.hakaStop = () => {
-        saveHist(); saveState(); saveJournal();
+        saveHist(); saveState(); saveJournal(); saveRegime();
         stopped = true; obs.disconnect(); clearTimeout(timer); clearTimeout(tBook); root.remove(); window.__hakaLive = false;
         console.log('[HAKA Live] berhenti. Riwayat dan posisi tersimpan. Pasang lagi dengan eval(localStorage.hakaSrc)');
       };
