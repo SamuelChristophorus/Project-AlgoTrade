@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Replay DOID 8 Des</title>
+<meta name="claude:search" content="Replay animasi langkah demi langkah satu saham di paper trader berbasis orderbook: harga bid bergerak di grafik, dengan tombol play, pause, dan slider waktu. Tiap titik menunjukkan sinyal rally, HAKA, HAKI, dan syarat entry mana yang terpenuhi atau menahan. Mirip tape replay di terminal trading.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tenang, analitis, seperti meja grafis koran
+   IDEA: rekaman tape orderbook yang diputar ulang
+   PICTURE: grafik tangga harga bid dengan playhead dan penanda sinyal
+   COLOUR and TYPE: navy #0b1433, skala biru-teal-kuning-merah; Red Hat Display 800 + Red Hat Text
+   LAYOUT: judul temuan, grafik besar, panel gerbang + orderbook mini, lalu daftar kejadian */
+:root{color-scheme:dark;--bg:#0b1433;--panel:#121d45;--line:#26346b;--ink:#eef1ff;--mute:#9aa6d6;--blue:#3b4fd8;--teal:#4fc1c6;--yel:#f7e463;--red:#e8452c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Red Hat Display",sans-serif;font-weight:800;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(28px,4vw,44px)}h2{font-size:20px;margin-bottom:10px}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+.lede{color:var(--mute);max-width:70ch;margin:10px 0 0}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px;margin-top:20px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.fig{position:relative;min-height:360px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button,select{font:600 15px "Red Hat Text",sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:#1a2758;color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+button.pri{background:var(--teal);color:#06122e;border-color:var(--teal)}
+input[type=range]{flex:1 1 220px;accent-color:var(--teal);min-height:44px}
+.clock{font:800 28px "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chap{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.chap button{font-size:13px;min-height:36px;padding:0 12px}
+.gate{display:grid;grid-template-columns:28px 1fr;gap:4px 8px;align-items:start;padding:7px 0;border-top:1px solid var(--line)}
+.gate:first-of-type{border-top:0}.dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;color:#06122e}
+.ok{background:var(--teal)}.no{background:var(--red);color:#fff}.wait{background:var(--yel)}.na{background:#3a4677;color:var(--mute)}
+.gate small{display:block;color:var(--mute);font-size:13px}
+.ob{display:grid;grid-template-columns:4.5em 1fr 6em;gap:6px;align-items:center;font-variant-numeric:tabular-nums;margin:6px 0}
+.bar{height:18px;border-radius:4px;transition:width .4s}.num{text-align:right;white-space:nowrap}
+.tag{display:inline-block;font:600 13px "Red Hat Text";padding:2px 8px;border-radius:999px;color:#06122e}
+.say{font-size:17px;margin:8px 0 6px}.raw{color:var(--mute);font-size:13px}
+.pos{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.list{max-height:420px;overflow:auto}
+.row{display:grid;grid-template-columns:5.2em 9em 1fr;gap:10px;padding:8px 6px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+.row:hover{background:#1a2758}.row.cur{background:#22306a}.row .t{font-variant-numeric:tabular-nums;color:var(--mute)}
+@media(max-width:600px){.row{grid-template-columns:4.6em 1fr}.row .w{grid-column:1/-1}}
+.leg{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mute);margin-top:8px}.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.note{font-size:13px;color:var(--mute);margin-top:14px}
+@media(prefers-reduced-motion:reduce){.bar{transition:none}}
+</style></head><body>
+<div class="band">
+<h1>DOID 8 Des: harga lari 168 → 176 dalam 2 menit, sistem baru masuk di 179</h1>
+<p class="lede">Replay dari jurnal HAKA v13g, 13:30 sampai kena stop 14:33. Tiap titik adalah satu kejadian yang dicatat sistem. Lihat panel kanan: syarat mana yang terpenuhi, mana yang menahan.</p>
+<div class="grid">
+ <div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="clock" id="clk">13:30:01</div><div id="px" style="font:800 20px 'Red Hat Display'"></div></div>
+  <div class="fig" id="fig"><svg id="sv" role="img" aria-label="Grafik harga bid DOID dan sinyal"></svg></div>
+  <div class="leg"><span><i style="background:var(--teal)"></i>indikasi rally</span><span><i style="background:var(--yel)"></i>terlewat / ditahan</span><span><i style="background:#7f8bc4"></i>tanpa penebalan</span><span><i style="background:#fff"></i>BELI</span><span><i style="background:var(--red)"></i>HAKI / stop</span></div>
+  <div class="ctl"><button class="pri" id="play">▶ Putar</button><button id="prev" aria-label="Kejadian sebelumnya">◀</button><button id="next" aria-label="Kejadian berikutnya">▶▶</button>
+   <select id="spd" aria-label="Kecepatan"><option value="2600">Pelan</option><option value="1500" selected>Normal</option><option value="700">Cepat</option></select>
+   <input type="range" id="sl" min="0" value="0" aria-label="Posisi replay"></div>
+  <div class="chap" id="chap"></div>
+ </div>
+ <div class="card">
+  <h2>Syarat entry v13g</h2>
+  <div id="gates"></div>
+  <h2 style="margin-top:14px">Orderbook saat itu</h2>
+  <div id="ob"></div>
+  <div class="pos" id="pos"></div>
+ </div>
+</div>
+<div class="card" style="margin-top:18px"><span class="tag" id="tg"></span><p class="say" id="say"></p><p class="raw" id="raw"></p></div>
+<div class="card" style="margin-top:18px"><h2>Semua kejadian</h2><div class="list" id="list"></div></div>
+<p class="note">Sumber: localStorage hakaJournal_v1 dan log engine, ditarik dari Safari 8 Des 15:17 WIB. Orderbook hanya angka level terbaik yang dicatat di tiap kejadian, bukan rekaman tiap detik. Paper trading, bukan order sungguhan.</p>
+</div>
+<script>const EV=[{"s": 48601, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 168, "off": 169, "ol": 3741, "bl": 13360, "why": "offer 168 (3.269 lot) dihabisi, kini jadi bid dengan 13.360 lot (min 5.204)", "r5": 3.55, "r15": 4.142}, {"s": 48604, "k": "INDIKASI", "d": "LAST_MINUTE_TERLEWAT", "bid": 168, "off": 170, "ol": 34411, "bl": 14233, "why": "offer 169 langsung habis sebelum HAKA menit terakhir terpicu", "r5": 2.941, "r15": 3.529}, {"s": 48637, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 171, "off": 172, "ol": 6068, "bl": 4462, "why": "offer 171 (3.228 lot) dihabisi, kini jadi bid dengan 4.462 lot (min 4.063)", "r5": 1.744, "r15": 2.326}, {"s": 48642, "k": "INDIKASI", "d": "LAST_MINUTE_TERLEWAT", "bid": 171, "off": 172, "ol": 21, "bl": 3956, "why": "offer 172 langsung habis sebelum HAKA menit terakhir terpicu", "r5": 1.744, "r15": 2.326}, {"s": 48661, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 171, "off": 172, "ol": 3351, "bl": 5966, "why": "offer 172 dihabisi, tapi bid tidak ditebali >= 3.936 lot dalam 20 dtk", "r5": 2.326, "r15": 2.326}, {"s": 48670, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 173, "off": 174, "ol": 6920, "bl": 5749, "why": "offer 173 (4.539 lot) dihabisi, kini jadi bid dengan 5.749 lot (min 4.312)", "r5": 1.149, "r15": 1.724}, {"s": 48684, "k": "ENTRY", "d": "DITAHAN_BID_TIPIS", "bid": 173, "off": 174, "ol": 787, "bl": 1065, "why": "offer 174 sisa 10% tapi bid 173 terisi 1.065 lot (perlu bid >= 173 dengan >= 2.891 lot)", "r5": 0.575, "r15": 2.299}, {"s": 48724, "k": "INDIKASI", "d": "LAST_MINUTE_TERLEWAT", "bid": 174, "off": 175, "ol": 12406, "bl": 6526, "why": "offer 174 langsung habis sebelum HAKA menit terakhir terpicu", "r5": 0.571, "r15": 1.143}, {"s": 48724, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 174, "off": 175, "ol": 12406, "bl": 6526, "why": "offer 174 (6.656 lot) dihabisi, kini jadi bid dengan 6.526 lot (min 6.483)", "r5": 0.571, "r15": 1.143}, {"s": 48726, "k": "INDIKASI", "d": "LAST_MINUTE_TERLEWAT", "bid": 175, "off": 176, "ol": 2890, "bl": 1160, "why": "offer 175 langsung habis sebelum HAKA menit terakhir terpicu", "r5": 0, "r15": 0.568}, {"s": 48726, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 175, "off": 176, "ol": 3054, "bl": 6825, "why": "offer 175 (12.406 lot) dihabisi, kini jadi bid dengan 6.825 lot (min 6.091)", "r5": 0, "r15": 0.568}, {"s": 48729, "k": "INDIKASI", "d": "LAST_MINUTE_TERLEWAT", "bid": 176, "off": 178, "ol": 3055, "bl": 92, "why": "offer 177 langsung habis sebelum HAKA menit terakhir terpicu", "r5": -0.562, "r15": -0.562}, {"s": 48747, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 176, "off": 177, "ol": 6158, "bl": 3992, "why": "offer 177 dihabisi, tapi bid tidak ditebali >= 6.047 lot dalam 20 dtk", "r5": -0.565, "r15": 0}, {"s": 48773, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 174, "off": 175, "ol": 210, "bl": 6569, "why": "offer 177 dihabisi, tapi bid tidak ditebali >= 6.462 lot dalam 20 dtk", "r5": 0.571, "r15": 1.143}, {"s": 48804, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 174, "off": 176, "ol": 15995, "bl": 9588, "why": "offer 176 dihabisi, tapi bid tidak ditebali >= 7.700 lot dalam 20 dtk", "r5": 0, "r15": 0}, {"s": 48861, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 175, "off": 176, "ol": 105, "bl": 4111, "why": "offer 177 dihabisi, tapi bid tidak ditebali >= 7.695 lot dalam 20 dtk", "r5": -0.568, "r15": 0.568}, {"s": 48960, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 176, "off": 177, "ol": 6324, "bl": 3464, "why": "offer 176 dihabisi, tapi bid tidak ditebali >= 7.764 lot dalam 20 dtk", "r5": 0, "r15": 0}, {"s": 49017, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 176, "off": 177, "ol": 5599, "bl": 4101, "why": "offer 176 dihabisi, tapi bid tidak ditebali >= 9.000 lot dalam 20 dtk", "r5": 0, "r15": 0}, {"s": 49047, "k": "INDIKASI", "d": "TANPA_PENEBALAN", "bid": 176, "off": 177, "ol": 6925, "bl": 4351, "why": "offer 177 dihabisi, tapi bid tidak ditebali >= 8.801 lot dalam 20 dtk", "r5": 0, "r15": 0}, {"s": 49173, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 177, "off": 178, "ol": 7050, "bl": 8964, "why": "offer 177 (12.392 lot) dihabisi, kini jadi bid dengan 8.964 lot (min 8.103)", "r5": -0.562, "r15": 1.685}, {"s": 49177, "k": "INDIKASI", "d": "LAST_MINUTE_TERLEWAT", "bid": 178, "off": 179, "ol": 16348, "bl": 3991, "why": "offer 178 langsung habis sebelum HAKA menit terakhir terpicu", "r5": -1.117, "r15": 1.117}, {"s": 49194, "k": "INDIKASI", "d": "RALLY_TERBENTUK", "bid": 178, "off": 179, "ol": 16540, "bl": 8331, "why": "offer 178 (7.050 lot) dihabisi, kini jadi bid dengan 8.331 lot (min 8.014)", "r5": -1.676, "r15": 1.117}, {"s": 49250, "k": "ENTRY", "d": "BELI", "bid": 178, "off": 179, "ol": 3319, "bl": 12456, "why": "HAKA menit terakhir: offer 179 tinggal 17% (19.106 -> 3.319 lot), bid 178 terisi 12.456 lot | indikasi rally: offer 178 dihabisi, bid ditebali 8.331 lot", "r5": -1.676, "r15": 0.559}, {"s": 49251, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 178, "off": 179, "ol": 1853, "bl": 12468, "why": "HAKI: bid 179 dihabisi 100% (5.535 lot dalam <= 3 dtk), bid turun ke 178", "r5": -1.124, "r15": 1.124}, {"s": 49253, "k": "HAKI", "d": "DIABAIKAN_BELUM_RALLY", "bid": 177, "off": 178, "ol": 920, "bl": 41645, "why": "HAKI: bid 178 dihabisi 100% (13.547 lot dalam <= 3 dtk), bid turun ke 177", "r5": -0.565, "r15": 1.695}, {"s": 49259, "k": "HAKI", "d": "DIABAIKAN_BELUM_RALLY", "bid": 177, "off": 179, "ol": 2471, "bl": 1651, "why": "HAKI: bid 177 dihabisi 96% (40.037 lot dalam <= 3 dtk)", "r5": -0.565, "r15": 1.695}, {"s": 49367, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 176, "off": 177, "ol": 721, "bl": 12328, "why": "HAKI: bid 177 dihabisi 100% (11.818 lot dalam <= 3 dtk), bid turun ke 176", "r5": 0.568, "r15": 1.705}, {"s": 49478, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 176, "off": 178, "ol": 4679, "bl": 6255, "why": "HAKI: bid 177 dihabisi 93% (2.528 lot dalam <= 3 dtk), bid turun ke 176", "r5": 0.568, "r15": 2.273}, {"s": 49679, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 176, "off": 177, "ol": 1644, "bl": 12238, "why": "HAKI: bid 177 dihabisi 97% (11.982 lot dalam <= 3 dtk), bid turun ke 176", "r5": 0, "r15": 2.273}, {"s": 49823, "k": "LOG", "d": "AUTO_STOP", "why": "AUTO STOP TRADE: tidak ada entry baru, posisi terbuka tetap dijaga | outflow: pasar jual 92% dari 203 transaksi, 3/3 watchlist net jual"}, {"s": 49909, "k": "LOG", "d": "AUTO_START", "why": "AUTO START TRADE: entry baru diizinkan lagi | pembeli kembali: beli 79% dari 129 transaksi"}, {"s": 50100, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 180, "off": 181, "ol": 2, "bl": 9145, "why": "HAKI: bid 181 dihabisi 100% (19.164 lot dalam <= 3 dtk), bid turun ke 180", "r5": 0, "r15": -1.111}, {"s": 50196, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 179, "off": 180, "ol": 5255, "bl": 9348, "why": "HAKI: bid 180 dihabisi 97% (9.893 lot dalam <= 3 dtk), bid turun ke 179", "r5": 0.559, "r15": -0.559}, {"s": 50310, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 180, "off": 181, "ol": 8133, "bl": 7817, "why": "HAKI: bid 181 dihabisi 100% (1.867 lot dalam <= 3 dtk), bid turun ke 180", "r5": 0, "r15": -0.556}, {"s": 50636, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 181, "off": 182, "ol": 21377, "bl": 2, "why": "HAKI: bid 181 dihabisi 100% (5.802 lot dalam <= 3 dtk)", "r5": -1.657, "r15": -2.762}, {"s": 50909, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 179, "off": 181, "ol": 7475, "bl": 11175, "why": "HAKI: bid 180 dihabisi 94% (10.711 lot dalam <= 3 dtk), bid turun ke 179", "r5": 0, "r15": -1.117}, {"s": 50914, "k": "HAKI", "d": "DIABAIKAN_BELUM_RALLY", "bid": 178, "off": 179, "ol": 12, "bl": 6804, "why": "HAKI: bid 179 dihabisi 100% (11.180 lot dalam <= 3 dtk), bid turun ke 178", "r5": 0.562, "r15": -0.562}, {"s": 51012, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 178, "off": 179, "ol": 11533, "bl": 8858, "why": "HAKI: bid 179 dihabisi 100% (1.240 lot dalam <= 3 dtk), bid turun ke 178", "r5": 0, "r15": -0.562}, {"s": 51094, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 178, "off": 179, "ol": 1063, "bl": 943, "why": "HAKI: bid 178 dihabisi 92% (11.398 lot dalam <= 3 dtk)", "r5": -1.124, "r15": 0}, {"s": 51222, "k": "LOG", "d": "AUTO_STOP", "why": "AUTO STOP TRADE: tidak ada entry baru, posisi terbuka tetap dijaga | outflow: pasar jual 99% dari 215 transaksi, 4/4 watchlist net jual"}, {"s": 51224, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 178, "off": 179, "ol": 432, "bl": 6521, "why": "HAKI: bid 179 dihabisi 100% (3.035 lot dalam <= 3 dtk), bid turun ke 178", "r5": -1.124, "r15": -0.562}, {"s": 51419, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 176, "off": 177, "ol": 228, "bl": 8778, "why": "HAKI: bid 177 dihabisi 100% (1.189 lot dalam <= 3 dtk), bid turun ke 176", "r5": 0, "r15": -0.568}, {"s": 51478, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 176, "off": 177, "ol": 2280, "bl": 4263, "why": "HAKI: bid 177 dihabisi 100% (1.713 lot dalam <= 3 dtk), bid turun ke 176", "r5": 0, "r15": -0.568}, {"s": 51906, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 176, "off": 177, "ol": 417, "bl": 11353, "why": "HAKI: bid 177 dihabisi 96% (2.466 lot dalam <= 3 dtk), bid turun ke 176", "r5": 0, "r15": 0}, {"s": 52010, "k": "LOG", "d": "AKUMULASI", "why": "DOID pola AKUMULASI: offer 173K lot / 842 order vs bid 84K lot / 385 order (lot per order bid 219 vs offer 205), resistance 184 (183-185). Tanda saja, bukan entry"}, {"s": 52062, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 177, "off": 178, "ol": 80, "bl": 9503, "why": "HAKI: bid 178 dihabisi 97% (2.416 lot dalam <= 3 dtk), bid turun ke 177", "r5": -0.565, "r15": -1.695}, {"s": 52191, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 177, "off": 178, "ol": 3713, "bl": 75, "why": "HAKI: bid 177 dihabisi 95% (1.553 lot dalam <= 3 dtk)", "r5": -1.695, "r15": -1.695}, {"s": 52279, "k": "HAKI", "d": "HAKI_BELUM_SERING", "bid": 175, "off": 176, "ol": 74, "bl": 2050, "why": "HAKI: bid 176 dihabisi 100% (5.926 lot dalam <= 3 dtk), bid turun ke 175", "r5": 0.571, "r15": -0.571}, {"s": 52418, "k": "LOG", "d": "STOP", "why": "STOP 3% DOID 558 lot @173 hasil Rp-334.800 (-3.35%) | masuk karena: HAKA menit terakhir: offer 179 tinggal 17% (19.106 -> 3.319 lot), bid 178 terisi 12.456 lot | indikasi rally: offer 178 dihabisi, bid ditebali 8.331 lot", "bid": 173, "off": 174}];</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const hms=s=>[s/3600|0,s%3600/60|0,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+const f=n=>Math.round(n).toLocaleString('id-ID');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let lastB=168,lastO=169;for(const e of EV){if(e.bid==null){e.bid=lastB;e.off=lastO}lastB=e.bid;lastO=e.off}
+const ENTRY=EV.find(e=>e.d==='BELI');
+const COL={RALLY_TERBENTUK:'var(--teal)',LAST_MINUTE_TERLEWAT:'var(--yel)',DITAHAN_BID_TIPIS:'var(--yel)',TANPA_PENEBALAN:'#7f8bc4',BELI:'#fff',STOP:'var(--red)',AKUMULASI:'#9aa6d6',AUTO_STOP:'var(--red)',AUTO_START:'var(--teal)'};
+const col=e=>COL[e.d]||(e.k==='HAKI'?'var(--red)':'#9aa6d6');
+const LBL={RALLY_TERBENTUK:'Indikasi rally',LAST_MINUTE_TERLEWAT:'Terlewat',DITAHAN_BID_TIPIS:'Ditahan: bid tipis',TANPA_PENEBALAN:'Tanpa penebalan',BELI:'BELI',HAKI_BELUM_SERING:'HAKI (belum sering)',DIABAIKAN_BELUM_RALLY:'HAKI (diabaikan)',STOP:'STOP 3%',AKUMULASI:'Pola akumulasi',AUTO_STOP:'Auto stop: outflow',AUTO_START:'Auto start'};
+const lvl=e=>{const m=/offer ([\d.]+)/.exec(e.why);return m?m[1]:''};
+function say(e){
+ switch(e.d){
+ case'RALLY_TERBENTUK':return`Offer ${lvl(e)} disapu habis, lalu level itu berubah jadi bid yang tebal. Indikasi rally aktif. Sekarang sistem menunggu offer berikutnya menipis pelan.`;
+ case'LAST_MINUTE_TERLEWAT':return`Offer ${lvl(e)} langsung habis dalam sekejap, sebelum sempat menipis ke ≤20%. Sistem tidak mengejar: entry dianggap terlewat dan rantai rally harus mulai lagi dari level baru.`;
+ case'DITAHAN_BID_TIPIS':return`Offer sudah menipis, tapi bid di bawahnya terlalu tipis. Syarat bid tebal belum lolos, jadi sistem menunggu.`;
+ case'TANPA_PENEBALAN':return`Offer dimakan, tapi dalam 20 detik bid tidak ditebali sampai batas minimal. Tidak ada indikasi rally baru.`;
+ case'BELI':return`Offer 179 menipis pelan sampai 17% dan bid 178 tebal 12.456 lot. Semua syarat lolos: sistem beli 558 lot @179, stop 174.`;
+ case'HAKI_BELUM_SERING':return`Bid disiram (HAKI), tapi baru sekali dalam 10 detik. Aturan jual butuh HAKI yang sering, jadi posisi tetap dipegang.`;
+ case'DIABAIKAN_BELUM_RALLY':return`HAKI besar, tapi posisi belum untung ≥1%. Aturan take profit HAKI belum berlaku; yang menjaga cuma stop 3%.`;
+ case'STOP':return`Bid jatuh ke 173. Stop 3% kena: keluar 558 lot @173, rugi Rp334.800 (-3,35%).`;
+ case'AKUMULASI':return`Sistem melihat pola akumulasi di orderbook. Ini tanda saja, bukan entry.`;
+ case'AUTO_STOP':return`Pasar sedang outflow. Entry baru dihentikan, posisi yang ada tetap dijaga.`;
+ case'AUTO_START':return`Pembeli kembali. Entry baru diizinkan lagi.`;
+ }return e.why}
+function gates(e,i){
+ let out=false;for(let j=0;j<=i;j++){if(EV[j].d==='AUTO_STOP')out=true;if(EV[j].d==='AUTO_START')out=false}
+ const held=e.s>=ENTRY.s&&e.s<EV.find(x=>x.d==='STOP').s;
+ const G={RALLY_TERBENTUK:['ok','wait','ok'],LAST_MINUTE_TERLEWAT:['no','no','na'],DITAHAN_BID_TIPIS:['ok','ok','no'],TANPA_PENEBALAN:['no','na','no'],BELI:['ok','ok','ok']}[e.d]||['na','na','na'];
+ const rows=[['Indikasi rally aktif','offer disapu ≥90% dalam 3 dtk, lalu bid ditebali dalam 20 dtk'],['Offer berikutnya menipis pelan ke ≤20%','bukan habis sekejap; kalau habis sekejap = terlewat'],['Bid tetap tebal di level rally','lot bid ≥ batas minimal saham itu'],['Pasar tidak outflow','auto stop kalau ≥70% transaksi pasar jual']];
+ const st=[...G,out?'no':'ok'];
+ if(held&&e.d!=='BELI'){st[0]=st[1]=st[2]='na'}
+ const sym={ok:'✓',no:'✕',wait:'…',na:'–'};
+ $('gates').innerHTML=(held&&e.d!=='BELI'?'<p class="raw" style="margin:0 0 6px">Sudah pegang posisi: syarat entry tidak dicek.</p>':'')+rows.map((r,k)=>`<div class="gate"><span class="dot ${st[k]}">${sym[st[k]]}</span><div>${r[0]}<small>${r[1]}</small></div></div>`).join('');
+ const mx=Math.max(e.ol||1,e.bl||1,1);
+ $('ob').innerHTML=e.ol!=null?`<div class="ob"><span>Offer ${f(e.off)}</span><div class="bar" style="width:${e.ol/mx*100}%;background:var(--red)"></div><span class="num">${f(e.ol)} lot</span></div><div class="ob"><span>Bid ${f(e.bid)}</span><div class="bar" style="width:${e.bl/mx*100}%;background:var(--teal)"></div><span class="num">${f(e.bl)} lot</span></div>`:'<p class="raw">Kejadian ini tidak mencatat orderbook.</p>';
+ if(held||e.d==='STOP'){const px=e.d==='STOP'?173:e.bid,r=(px/179-1)*100,pnl=(px-179)*558*100;$('pos').innerHTML=`Posisi 558 lot @179 · bid ${f(px)} · <b style="color:${r<0?'var(--red)':'var(--teal)'}">${r.toFixed(2).replace('.',',')}% (Rp${f(pnl)})</b> · stop 174`}else $('pos').textContent=e.s<ENTRY.s?'Belum ada posisi DOID.':'Posisi sudah ditutup.';
+}
+const s0=EV[0].s-30,s1=EV[EV.length-1].s+60;let cur=0,timer=null;
+function draw(){const sv=$('sv'),W=sv.clientWidth,H=sv.clientHeight;if(!W)return;
+ const L=W<520?34:44,R=12,T=14,B=28,lo=166,hi=183;
+ const x=s=>L+(s-s0)/(s1-s0)*(W-L-R),y=p=>T+(hi-p)/(hi-lo)*(H-T-B);
+ let g='';for(let p=lo;p<=hi;p+=W<520?4:2)g+=`<line x1="${L}" x2="${W-R}" y1="${y(p)}" y2="${y(p)}" stroke="#26346b"/><text x="${L-6}" y="${y(p)+4}" text-anchor="end" fill="#9aa6d6" font-size="12">${p}</text>`;
+ for(let t=Math.ceil(s0/600)*600;t<s1;t+=600)g+=`<text x="${x(t)}" y="${H-8}" text-anchor="middle" fill="#9aa6d6" font-size="12">${hms(t).slice(0,5)}</text>`;
+ g+=`<line x1="${L}" x2="${W-R}" y1="${y(174)}" y2="${y(174)}" stroke="#e8452c" stroke-dasharray="4 4"/><text x="${W-R}" y="${y(174)-5}" text-anchor="end" fill="#e8452c" font-size="12">stop 174</text>`;
+ let d='',pb=168;d=`M${x(s0)},${y(168)}`;for(let i=0;i<=cur;i++){const e=EV[i];d+=`H${x(e.s)}V${y(e.bid)}`;pb=e.bid}
+ g+=`<path d="${d}" fill="none" stroke="#eef1ff" stroke-width="2"/>`;
+ for(let i=0;i<=cur;i++){const e=EV[i];if(e.k==='LOG'&&e.d.startsWith('AUTO'))g+=`<line x1="${x(e.s)}" x2="${x(e.s)}" y1="${T}" y2="${H-B}" stroke="${col(e)}" stroke-opacity=".5"/>`;else g+=`<circle cx="${x(e.s)}" cy="${y(e.bid)}" r="${e.d==='BELI'||e.d==='STOP'?7:4}" fill="${col(e)}" stroke="#0b1433"/>`}
+ const e=EV[cur];g+=`<line x1="${x(e.s)}" x2="${x(e.s)}" y1="${T}" y2="${H-B}" stroke="#f7e463"/>`;
+ if(cur>=EV.indexOf(ENTRY))g+=`<text x="${x(ENTRY.s)+10}" y="${y(179)-10}" fill="#fff" font-size="13" font-weight="700">BELI 179</text>`;
+ sv.innerHTML=g}
+function show(i){cur=Math.max(0,Math.min(EV.length-1,i));const e=EV[cur];$('sl').value=cur;$('clk').textContent=hms(e.s);
+ $('px').innerHTML=`bid ${f(e.bid)} · offer ${f(e.off)}`;$('tg').textContent=LBL[e.d]||e.d;$('tg').style.background=col(e);
+ $('say').textContent=say(e);$('raw').textContent='Jurnal: '+e.why;gates(e,cur);draw();
+ document.querySelectorAll('.row').forEach((r,k)=>r.classList.toggle('cur',k===cur))}
+$('sl').max=EV.length-1;
+$('list').innerHTML=EV.map((e,i)=>`<div class="row" data-i="${i}"><span class="t">${hms(e.s)}</span><span><span class="tag" style="background:${col(e)}">${esc(LBL[e.d]||e.d)}</span></span><span class="w">${esc(e.why)}</span></div>`).join('');
+$('list').addEventListener('click',ev=>{const r=ev.target.closest('.row');if(r){stop();show(+r.dataset.i)}});
+const CH=[['Lari 168→176',0],['Tertahan 174–177',EV.findIndex(e=>e.s>=13*3600+32*60+27)],['Entry 179',EV.indexOf(ENTRY)-3],['HAKI sesudah beli',EV.indexOf(ENTRY)+1],['Kena stop',EV.findIndex(e=>e.d==='STOP')]];
+$('chap').innerHTML=CH.map(c=>`<button data-i="${c[1]}">${c[0]}</button>`).join('');
+$('chap').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b){stop();show(+b.dataset.i)}});
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ Putar'}
+function play(){if(timer)return stop();if(cur>=EV.length-1)show(0);$('play').textContent='❚❚ Jeda';timer=setInterval(()=>{if(cur>=EV.length-1)return stop();show(cur+1)},+$('spd').value)}
+$('play').onclick=play;$('prev').onclick=()=>{stop();show(cur-1)};$('next').onclick=()=>{stop();show(cur+1)};
+$('spd').onchange=()=>{if(timer){stop();play()}};$('sl').oninput=()=>{stop();show(+$('sl').value)};
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowRight'){stop();show(cur+1)}if(e.key==='ArrowLeft'){stop();show(cur-1)}if(e.key===' '){e.preventDefault();play()}});
+const ro=new ResizeObserver(draw);ro.observe($('sv'));show(0);
+}
+</script></body></html>

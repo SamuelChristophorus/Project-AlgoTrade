@@ -1,0 +1,36 @@
+HAKA v14 - CARA PASANG DI WINDOWS
+(isi zip ini = salinan folder ~/Desktop/haka dari Mac, 12 Des 2026. Versi live: v14)
+
+1. Ekstrak zip, misalnya ke C:\Users\<nama>\Desktop\haka
+
+2. Pakai Chrome atau Edge. Buka Stockbit Terminal (terminal.stockbit.com),
+   login, pasang layout yang sama (Multi-orderbook + Running Trade). Pakai SATU tab saja.
+
+3. (Disarankan) Jalankan server aturan supaya ganti aturan cukup edit file:
+   - Install Python dari python.org (centang "Add python.exe to PATH").
+   - Buka Command Prompt di folder haka, ketik:
+         py haka_rules_server.py
+     Biarkan jendelanya terbuka. Server cuma bisa diakses dari komputer itu sendiri.
+
+4. Di tab Stockbit tekan F12 -> tab Console.
+   - Pertama kali Chrome minta ketik:  allow pasting   (lalu Enter)
+   - Buka haka_boot.js di Notepad, Ctrl+A, Ctrl+C, tempel di Console, Enter.
+     File ini sudah berisi loader + aturan v14, jadi langsung jalan.
+   - Kalau Chrome tanya izin "akses perangkat di jaringan lokal", klik Allow.
+     Setelah itu loader ambil aturan dari server tiap 3 detik
+     (beda dengan Safari di Mac yang memblokir, jadi pbcopy tidak perlu).
+
+5. Ganti aturan nanti:
+   - Server jalan: cukup timpa haka_live_v11.js, otomatis terpasang.
+   - Server tidak jalan / diblokir: buka haka_live_v11.js di Notepad, Ctrl+A, Ctrl+C,
+     lalu di Console ketik  hakaPaste()
+     (atau di PowerShell: Get-Content haka_live_v11.js -Raw | Set-Clipboard)
+
+6. Setelah refresh halaman: di Console ketik  eval(localStorage.hakaLoader)
+
+Catatan:
+- Posisi, jurnal, riwayat dan rekaman orderbook tersimpan di browser Safari Mac,
+  JADI TIDAK ikut pindah. Di Windows mulai dari nol.
+- Balik ke logika lama: hakaSet('engine','v13')
+- Hati-hati login Stockbit di dua komputer sekaligus, bisa saling logout dan tab Mac berhenti merekam.
+- Paper trading saja, tidak ada order sungguhan.
